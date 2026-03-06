@@ -29,6 +29,12 @@ import { PerspectiveDockPanel } from "./dockpanel";
 import { WorkspaceMenu } from "./menu";
 import { createCommands } from "./commands";
 import { PerspectiveViewerWidget } from "./widget";
+import { CustomPanelWidget } from "./custom_panel_widget";
+import {
+    CustomPanelConfig,
+    getCustomPanelDefinition,
+    getRegisteredCustomPanels,
+} from "./custom_panel_registry";
 
 class AsyncMutex {
     _lock: Promise<unknown> | null;
@@ -73,6 +79,16 @@ export type PerspectiveTabArea = {
 
 export type PerspectiveLayout = PerspectiveSplitArea | PerspectiveTabArea;
 
+/**
+ * Serialized config for a custom panel within the workspace layout.
+ * Stored alongside viewer configs but distinguished by `component_type`.
+ */
+export interface CustomPanelSerialized {
+    component_type: string;
+    title?: string;
+    props?: Record<string, unknown>;
+}
+
 export interface PerspectiveWorkspaceConfig {
     sizes: number[];
     viewers: Record<string, psp_viewer.ViewerConfigUpdate>;
@@ -81,6 +97,8 @@ export interface PerspectiveWorkspaceConfig {
         sizes: number[];
         widgets: string[];
     };
+    /** Serialized custom panels, keyed by their slot name. */
+    custom_panels?: Record<string, CustomPanelSerialized>;
 }
 
 const DEFAULT_WORKSPACE_SIZE = [1, 3];
@@ -306,6 +324,7 @@ export class PerspectiveWorkspace extends SplitPanel {
                 sizes: [...this.relativeSizes()],
                 detail: detail as { main: PerspectiveLayout },
                 viewers: {},
+                custom_panels: {},
                 master: undefined as
                     | { widgets: string[]; sizes: number[] }
                     | undefined,
@@ -340,12 +359,23 @@ export class PerspectiveWorkspace extends SplitPanel {
 
             await Promise.all(
                 widgets.map(async (widget) => {
-                    const psp_widget = widget as PerspectiveViewerWidget;
-                    const slot = psp_widget.viewer.getAttribute("slot")!;
-                    layout.viewers[slot] = await psp_widget.save();
-                    layout.viewers[slot]!.settings = false;
+                    if (widget instanceof CustomPanelWidget) {
+                        layout.custom_panels![widget.id] = widget.save();
+                    } else {
+                        const psp_widget = widget as PerspectiveViewerWidget;
+                        const slot = psp_widget.viewer.getAttribute("slot")!;
+                        layout.viewers[slot] = await psp_widget.save();
+                        layout.viewers[slot]!.settings = false;
+                    }
                 }),
             );
+
+            if (
+                layout.custom_panels &&
+                Object.keys(layout.custom_panels).length === 0
+            ) {
+                delete layout.custom_panels;
+            }
 
             return layout;
         });
@@ -358,6 +388,7 @@ export class PerspectiveWorkspace extends SplitPanel {
                 master,
                 detail,
                 viewers: viewer_configs = {},
+                custom_panels: custom_panel_configs = {},
             } = structuredClone(value);
 
             if (master && master.widgets!.length > 0) {
@@ -440,6 +471,32 @@ export class PerspectiveWorkspace extends SplitPanel {
             }
 
             await Promise.all(tasks);
+
+            // Restore custom panels
+            for (const [id, panelConfig] of Object.entries(
+                custom_panel_configs,
+            )) {
+                const definition = getCustomPanelDefinition(
+                    panelConfig.component_type,
+                );
+
+                if (!definition) {
+                    console.warn(
+                        `Custom panel type "${panelConfig.component_type}" is not registered, skipping restore.`,
+                    );
+                    continue;
+                }
+
+                const config: CustomPanelConfig = {
+                    ...panelConfig,
+                    onMount: definition.mount,
+                };
+
+                const widget = new CustomPanelWidget(config);
+                widget.id = id;
+                this.dockpanel.addWidget(widget, { mode: "split-right" });
+                this._addCustomPanelEventListeners(widget);
+            }
         });
     }
 
@@ -1005,6 +1062,65 @@ export class PerspectiveWorkspace extends SplitPanel {
 
             this.update();
         });
+    }
+
+    /**
+     * Add a custom panel (non-viewer) to the workspace dock panel.
+     * The `component_type` must have been previously registered via
+     * `registerCustomPanel()`.
+     */
+    async addCustomPanel(config: CustomPanelConfig) {
+        await this._mutex.lock(async () => {
+            if (this.dockpanel.mode === "single-document") {
+                const _task = this._maximizedWidget!.viewer.toggleConfig(false);
+                this._unmaximize();
+            }
+
+            const definition = getCustomPanelDefinition(config.component_type);
+            if (!definition) {
+                throw new Error(
+                    `Custom panel type "${config.component_type}" is not registered. ` +
+                        `Call registerCustomPanel() first.`,
+                );
+            }
+
+            const panelConfig: CustomPanelConfig = {
+                ...config,
+                onMount: definition.mount,
+            };
+
+            const widget = new CustomPanelWidget(panelConfig);
+            widget.id = this._gen_id();
+            if (!this.detailPanel.isAttached) {
+                this.addWidget(this.detailPanel);
+            }
+
+            this.dockpanel.addWidget(widget, { mode: "split-right" });
+            this._addCustomPanelEventListeners(widget);
+            this.update();
+        });
+    }
+
+    _addCustomPanelEventListeners(widget: CustomPanelWidget) {
+        const contextMenu = (event: MouseEvent) => {
+            if (!event.shiftKey) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+        };
+
+        widget.node.addEventListener("contextmenu", contextMenu);
+    }
+
+    /** Get all custom panel widgets currently in the dock panel. */
+    getAllCustomPanels(): CustomPanelWidget[] {
+        const result: CustomPanelWidget[] = [];
+        for (const widget of this.dockpanel.widgets()) {
+            if (widget instanceof CustomPanelWidget) {
+                result.push(widget);
+            }
+        }
+        return result;
     }
 
     /*********************************************************************

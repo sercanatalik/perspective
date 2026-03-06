@@ -22,3 +22,4 @@
 
 export * from "./viewer";
 export * from "./workspace";
+export * from "./custom_panel";

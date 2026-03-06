@@ -1,0 +1,30 @@
+{
+    "name": "react-custom-panels",
+    "private": true,
+    "version": "4.2.0",
+    "description": "Example app demonstrating custom React panels in a Perspective workspace.",
+    "type": "module",
+    "scripts": {
+        "build": "node build.js",
+        "start": "node build.js && http-server dist"
+    },
+    "keywords": [],
+    "license": "Apache-2.0",
+    "dependencies": {
+        "@perspective-dev/client": "workspace:",
+        "@perspective-dev/viewer": "workspace:",
+        "@perspective-dev/viewer-datagrid": "workspace:",
+        "@perspective-dev/viewer-d3fc": "workspace:",
+        "@perspective-dev/workspace": "workspace:",
+        "@perspective-dev/react": "workspace:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+        "superstore-arrow": "catalog:"
+    },
+    "devDependencies": {
+        "esbuild": "catalog:",
+        "http-server": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:"
+    }
+}

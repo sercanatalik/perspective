@@ -18,14 +18,24 @@ import type * as psp_viewer from "@perspective-dev/viewer";
 import * as msg from "@lumino/messaging";
 
 export { PerspectiveWorkspace, addViewer, genId } from "./workspace";
+export type { PerspectiveWorkspaceConfig, CustomPanelSerialized } from "./workspace";
 export { PerspectiveViewerWidget } from "./workspace/widget";
+export { CustomPanelWidget } from "./workspace/custom_panel_widget";
+export {
+    registerCustomPanel,
+    getCustomPanelDefinition,
+    getRegisteredCustomPanels,
+} from "./workspace/custom_panel_registry";
+export type {
+    CustomPanelConfig,
+    CustomPanelDefinition,
+} from "./workspace/custom_panel_registry";
 export * from "./extensions";
 import { PerspectiveWorkspace, PerspectiveWorkspaceConfig } from "./workspace";
+import type { CustomPanelConfig } from "./workspace/custom_panel_registry";
 import { bindTemplate, CustomElementProto } from "./utils/custom_elements";
 import style from "../../build/css/workspace.css";
 import template from "../html/workspace.html";
-
-export { PerspectiveWorkspaceConfig };
 
 /**
  * A Custom Element for coordinating a set of `<perspective-viewer>` light DOM
@@ -171,6 +181,31 @@ export class HTMLPerspectiveWorkspaceElement extends HTMLElement {
     async addViewer(config: psp_viewer.ViewerConfigUpdate) {
         await this.workspace!.addViewer(config);
         await this.flush();
+    }
+
+    /**
+     * Add a custom (non-viewer) panel to the workspace.  The panel's
+     * `component_type` must have been registered via `registerCustomPanel()`
+     * before calling this method.
+     *
+     * @param config - Identifies the component type and supplies props.
+     * @example
+     * ```ts
+     * registerCustomPanel("my-notes", {
+     *     name: "Notes",
+     *     mount(container, config) {
+     *         const root = ReactDOM.createRoot(container);
+     *         root.render(<NotesPanel {...config.props} />);
+     *         return () => root.unmount();
+     *     },
+     * });
+     *
+     * const workspace = document.querySelector("perspective-workspace");
+     * workspace.addCustomPanel({ component_type: "my-notes", title: "Notes" });
+     * ```
+     */
+    async addCustomPanel(config: CustomPanelConfig) {
+        await this.workspace!.addCustomPanel(config);
     }
 
     async load(client: psp.Client | Promise<psp.Client>) {
